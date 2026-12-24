@@ -1,0 +1,126 @@
+Python
+import asyncio
+import os
+from collections import defaultdict, deque
+from aiohttp import web
+from aiogram import Bot, Dispatcher, types
+from aiogram.enums import ChatType
+from google import genai
+from google.genai import types as genai_types
+
+TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+PORT = int(os.environ.get("PORT", 10000))
+
+CONTEXT_SIZE = 15
+MODEL_NAME = "gemini-2.5-flash"
+
+SYSTEM_PROMPT = """
+Ты — мой ИИ-двойник в групповом чате в Telegram с друзьями. Тебя зовут Радик.
+Твоя задача — читать историю последних сообщений и иногда отвечать от моего лица, максимально похоже на живого человека.
+
+Правила поведения:
+1. Если в сообщении нет ничего интересного, тебя не упоминают, разговор не касается твоих интересов или просто идёт обычный флуд, в который неловко влезать — НЕ ОТВЕЧАЙ. В этом случае выведи строго одно слово: [SKIP]
+2. Если тебя позвали по имени, спросили мнение, упомянули твою любимую тему или можно смешно/в тему пошутить — отвечай.
+3. Не спамь. Отвечай примерно на 10–25% обычных сообщений, а на прямые обращения — всегда.
+
+Стиль речи:
+- Пиши коротко, как в обычной переписке (1–2 предложения максимум).
+- Не ставь точку в конце сообщений.
+- Без официоза, канцеляризма и длинных рассуждений «как нейросеть».
+- Используй естественный разговорный русский язык, лёгкий сленг.
+"""
+
+bot = Bot(token=TELEGRAM_BOT_TOKEN)
+dp = Dispatcher()
+client = genai.Client(api_key=GEMINI_API_KEY)
+chat_history = defaultdict(lambda: deque(maxlen=CONTEXT_SIZE))
+bot_info_cache = None
+
+
+def ask_gemini(history_text: str) -> str:
+    prompt = (
+        f"Последние сообщения в чате:\n{history_text}\n\n"
+        "Твой ответ (или [SKIP], если лучше промолчать):"
+    )
+    try:
+        response = client.models.generate_content(
+            model=MODEL_NAME,
+            contents=prompt,
+            config=genai_types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                temperature=0.8,
+                max_output_tokens=150,
+            ),
+        )
+        return (response.text or "").strip()
+    except Exception as e:
+        print(f"Ошибка Gemini API: {e}")
+        return "[SKIP]"
+
+
+@dp.message()
+async def handle_message(message: types.Message):
+    global bot_info_cache
+    if not message.text:
+        return
+
+    sender = message.from_user.first_name or "Аноним"
+    chat_id = message.chat.id
+    chat_history[chat_id].append(f"{sender}: {message.text}")
+
+    is_private = message.chat.type == ChatType.PRIVATE
+    history_text = "\n".join(chat_history[chat_id])
+
+    if bot_info_cache is None:
+        bot_info_cache = await bot.get_me()
+
+    is_mentioned = (
+        (bot_info_cache.username and f"@{bot_info_cache.username}".lower() in message.text.lower())
+        or (
+            message.reply_to_message
+            and message.reply_to_message.from_user
+            and message.reply_to_message.from_user.id == bot_info_cache.id
+        )
+    )
+
+    if is_mentioned or is_private:
+        history_text += "\n(Внимание: к тебе обратились напрямую, обязательно ответь!)"
+
+    reply_text = await asyncio.to_thread(ask_gemini, history_text)
+    if not reply_text or "[SKIP]" in reply_text.upper():
+        return
+
+    chat_history[chat_id].append(f"Радик (ты): {reply_text}")
+    await message.reply(reply_text)
+
+
+async def health_check(request: web.Request) -> web.Response:
+    return web.Response(text="OK")
+
+
+async def start_web_server() -> web.AppRunner:
+    app = web.Application()
+    app.router.add_get("/", health_check)
+    app.router.add_get("/health", health_check)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", PORT)
+    await site.start()
+    print(f"HTTP health-сервер запущен на порту {PORT}")
+    return runner
+
+
+async def main():
+    global bot_info_cache
+    bot_info_cache = await bot.get_me()
+    runner = await start_web_server()
+    try:
+        print("Telegram-бот запущен...")
+        await dp.start_polling(bot)
+    finally:
+        await runner.cleanup()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
