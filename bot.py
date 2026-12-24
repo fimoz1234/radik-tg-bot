@@ -1,4 +1,4 @@
-Python
+
 import asyncio
 import os
 from collections import defaultdict, deque
