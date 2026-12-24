@@ -1,4 +1,3 @@
-
 import asyncio
 import os
 from collections import defaultdict, deque
@@ -8,8 +7,13 @@ from aiogram.enums import ChatType
 from google import genai
 from google.genai import types as genai_types
 
-TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
-GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+TELEGRAM_BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
 PORT = int(os.environ.get("PORT", 10000))
 
 CONTEXT_SIZE = 15
@@ -50,12 +54,15 @@ def ask_gemini(history_text: str) -> str:
             config=genai_types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
                 temperature=0.8,
-                max_output_tokens=150,
+                max_output_tokens=400,
+                thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
             ),
         )
-        return (response.text or "").strip()
+        text = (response.text or "").strip()
+        log(f"GEMINI_REPLY: {text!r}")
+        return text
     except Exception as e:
-        print(f"Ошибка Gemini API: {e}")
+        log(f"GEMINI_ERROR: {type(e).__name__}: {e}")
         return "[SKIP]"
 
 
@@ -64,6 +71,8 @@ async def handle_message(message: types.Message):
     global bot_info_cache
     if not message.text:
         return
+
+    log(f"INCOMING chat={message.chat.id} type={message.chat.type} text={message.text!r}")
 
     sender = message.from_user.first_name or "Аноним"
     chat_id = message.chat.id
@@ -107,16 +116,18 @@ async def start_web_server() -> web.AppRunner:
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT)
     await site.start()
-    print(f"HTTP health-сервер запущен на порту {PORT}")
+    log(f"HEALTH_SERVER_STARTED port={PORT}")
     return runner
 
 
 async def main():
     global bot_info_cache
     bot_info_cache = await bot.get_me()
+    log(f"BOT_ME: @{bot_info_cache.username} ({bot_info_cache.id})")
     runner = await start_web_server()
     try:
-        print("Telegram-бот запущен...")
+        log("BOT_POLLING_STARTED")
+        await bot.delete_webhook(drop_pending_updates=False)
         await dp.start_polling(bot)
     finally:
         await runner.cleanup()
