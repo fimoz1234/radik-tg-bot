@@ -14,7 +14,7 @@ GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 PORT = int(os.environ.get("PORT", 10000))
 
 CONTEXT_SIZE = 15
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # Опционально: пути к JSON-экспортам Telegram (если лежат рядом с ботом или заданы в env)
 RADIK_EXPORT_PATH = os.environ.get("RADIK_EXPORT_PATH", "result_radik.json")
