@@ -17,7 +17,7 @@ GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
 PORT = int(os.environ.get("PORT", 10000))
 
 CONTEXT_SIZE = 15
-MODEL_NAME = "gemini-2.5-flash"
+gemini-3.5-flash-lite
 
 SYSTEM_PROMPT = """
 Ты — мой ИИ-двойник в групповом чате в Telegram с друзьями. Тебя зовут Радик.
