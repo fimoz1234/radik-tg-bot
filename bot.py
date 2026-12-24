@@ -55,7 +55,6 @@ def ask_gemini(history_text: str) -> str:
                 system_instruction=SYSTEM_PROMPT,
                 temperature=0.8,
                 max_output_tokens=400,
-                thinking_config=genai_types.ThinkingConfig(thinking_budget=0),
             ),
         )
         text = (response.text or "").strip()
